@@ -7,7 +7,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("远眺")]
 [assembly: System.Reflection.AssemblyDescription("远眺 · 护眼休息提醒")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
 
 static class Program
 {
@@ -35,7 +35,7 @@ static class Program
 
 sealed class Reminder : ApplicationContext
 {
-    internal const int Work = 20 * 60, Rest = 20, Later = 5 * 60, Pause = 30 * 60;
+    internal const int Work = 20 * 60, Rest = 20, LongRest = 5 * 60, Later = 5 * 60, Pause = 30 * 60;
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string RunName = "Yuantiao.EyeBreak";
     readonly Stopwatch clock = Stopwatch.StartNew();
@@ -48,14 +48,19 @@ sealed class Reminder : ApplicationContext
     readonly ToolStripMenuItem pause = new ToolStripMenuItem();
     readonly ToolStripMenuItem startup = new ToolStripMenuItem("登录时自动启动");
     internal readonly List<BreakWindow> windows = new List<BreakWindow>();
-    readonly int workSeconds, restSeconds;
+    readonly int workSeconds, restSeconds, longRestSeconds;
+    int shortBreaks;
+    internal bool IsLong { get { return shortBreaks == 2; } }
+    int Duration { get { return IsLong ? longRestSeconds : restSeconds; } }
+    string BreakName { get { return IsLong ? "长休息" : "短休息"; } }
     long due;
     bool paused, locked, sleeping, exiting;
 
-    internal Reminder(int workSeconds = Work, int restSeconds = Rest)
+    internal Reminder(int workSeconds = Work, int restSeconds = Rest, int longRestSeconds = LongRest)
     {
         this.workSeconds = workSeconds;
         this.restSeconds = restSeconds;
+        this.longRestSeconds = longRestSeconds;
         dispatcher.CreateControl();
         SystemEvents.SessionSwitch += SessionChanged;
         SystemEvents.PowerModeChanged += PowerChanged;
@@ -87,17 +92,18 @@ sealed class Reminder : ApplicationContext
 
     internal void NotifyStarted()
     {
-        tray.ShowBalloonTip(3000, "远眺已开始计时", "20 分钟后提醒你休息。点击托盘里的绿色眼睛可暂停或退出。", ToolTipIcon.None);
+        tray.ShowBalloonTip(3000, "远眺已开始计时", "每 20 分钟提醒一次，前两次远眺 20 秒，第三次离屏休息 5 分钟。", ToolTipIcon.None);
     }
 
     void UpdateMenu()
     {
-        string label = windows.Count > 0 ? "本次休息还剩 " : (paused ? "恢复计时还需 " : "距离休息还有 ");
+        string label = windows.Count > 0 ? BreakName + "还剩 " : (paused ? "恢复计时还需 " : "距离" + BreakName + "还有 ");
         status.Text = label + TimeSpan.FromSeconds(Remaining).ToString(@"mm\:ss");
         pause.Text = paused ? "恢复计时" : "暂停 30 分钟";
     }
 
-    internal int Remaining { get { return (int)Math.Max(0, (due - clock.ElapsedMilliseconds + 999) / 1000); } }
+    int RemainingMs { get { return (int)Math.Max(0, due - clock.ElapsedMilliseconds); } }
+    internal int Remaining { get { return (RemainingMs + 999) / 1000; } }
 
     // Use a deadline so delayed window messages never accumulate as clock drift.
     internal void Schedule(int seconds, bool pauseTimer = false)
@@ -106,8 +112,9 @@ sealed class Reminder : ApplicationContext
         foreach (var window in windows) window.Dispose();
         windows.Clear();
         paused = pauseTimer;
+        if (paused) shortBreaks = 0;
         due = clock.ElapsedMilliseconds + seconds * 1000L;
-        tray.Text = "远眺 · " + (paused ? "恢复计时 " : "下次休息 ") + DateTime.Now.AddSeconds(seconds).ToString("HH:mm") + " · 点击查看";
+        tray.Text = "远眺 · " + (paused ? "恢复计时 " : BreakName + " ") + DateTime.Now.AddSeconds(seconds).ToString("HH:mm") + " · 点击查看";
         if (menu.Visible) UpdateMenu();
         timer.Interval = menu.Visible ? 1000 : seconds * 1000;
         if (!locked && !sleeping) timer.Start();
@@ -119,9 +126,10 @@ sealed class Reminder : ApplicationContext
         menu.Close();
         paused = false;
         timer.Stop();
-        ShowScreens(restSeconds);
-        due = clock.ElapsedMilliseconds + restSeconds * 1000L;
-        timer.Interval = 100;
+        ShowScreens(Duration);
+        due = clock.ElapsedMilliseconds + Duration * 1000L;
+        // The long arc moves 15 times more slowly, so it needs fewer repaints.
+        timer.Interval = IsLong ? 80 : 30;
         timer.Start();
     }
 
@@ -130,8 +138,8 @@ sealed class Reminder : ApplicationContext
         BreakWindow active = null;
         foreach (var screen in Screen.AllScreens)
         {
-            var view = new BreakWindow(screen.Bounds, seconds, restSeconds,
-                delegate { Schedule(workSeconds); }, delegate { Schedule(Later); });
+            var view = new BreakWindow(screen.Bounds, seconds, Duration, IsLong,
+                FinishRest, delegate { Schedule(Later); });
             windows.Add(view);
             view.Show();
             if (screen.Bounds.Contains(Cursor.Position)) active = view;
@@ -139,16 +147,23 @@ sealed class Reminder : ApplicationContext
         if (active != null) active.Activate();
     }
 
+    // A skipped break counts as this slot. Snoozing keeps the same slot.
+    void FinishRest()
+    {
+        shortBreaks = IsLong ? 0 : shortBreaks + 1;
+        Schedule(workSeconds);
+    }
+
     void Tick(object sender, EventArgs e)
     {
-        int left = Remaining;
+        int leftMs = RemainingMs;
         if (menu.Visible) UpdateMenu();
         if (windows.Count > 0)
         {
-            if (left == 0) Schedule(workSeconds);
-            else foreach (var window in windows) window.SetSeconds(left);
+            if (leftMs == 0) FinishRest();
+            else foreach (var window in windows) window.SetRemaining(leftMs);
         }
-        else if (left > 0) timer.Interval = menu.Visible ? 1000 : left * 1000;
+        else if (leftMs > 0) timer.Interval = menu.Visible ? Math.Min(1000, leftMs) : leftMs;
         else if (paused) Schedule(workSeconds);
         else BeginRest();
     }
@@ -167,6 +182,7 @@ sealed class Reminder : ApplicationContext
 
     void ResetAfterAway()
     {
+        shortBreaks = 0;
         if (paused && Remaining > 0) Schedule(Remaining, true);
         else Schedule(workSeconds);
     }

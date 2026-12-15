@@ -8,18 +8,21 @@ sealed class BreakWindow : Form
 {
     readonly Action skip;
     readonly int duration;
+    readonly bool longBreak;
     readonly float scale;
     readonly Bitmap scene;
     readonly Rectangle dial;
-    internal int Seconds { get; private set; }
+    int remainingMs;
+    internal int Seconds { get { return (remainingMs + 999) / 1000; } }
     internal readonly Button LaterButton, SkipButton;
 
-    internal BreakWindow(Rectangle bounds, int seconds, int duration, Action skip, Action later)
+    internal BreakWindow(Rectangle bounds, int seconds, int duration, bool longBreak, Action skip, Action later)
     {
         this.skip = skip;
         this.duration = duration;
-        Seconds = seconds;
-        Text = "远眺 · 休息一下";
+        this.longBreak = longBreak;
+        remainingMs = seconds * 1000;
+        Text = longBreak ? "远眺 · 长休息" : "远眺 · 短休息";
         AutoScaleMode = AutoScaleMode.None;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
@@ -40,12 +43,13 @@ sealed class BreakWindow : Form
             using (var logo = Icon.ExtractAssociatedIcon(Application.ExecutablePath))
                 g.DrawIcon(logo, Box(45 * scale, 44 * scale, 28, 28));
             LabelAt(g, "远眺", 89 * scale, 43 * scale, 18, Color.FromArgb(208, 237, 225), FontStyle.Bold);
-            LabelAt(g, "看看远方", middle, y + 55 * scale, 44, Color.FromArgb(243, 250, 239), FontStyle.Bold);
-            LabelAt(g, "望向 6 米以外的物体，轻轻眨眨眼", middle, y + 112 * scale, 20, Color.FromArgb(218, 238, 228));
+            LabelAt(g, longBreak ? "起来走走吧" : "看看远方", middle, y + 55 * scale, 44, Color.FromArgb(243, 250, 239), FontStyle.Bold);
+            LabelAt(g, longBreak ? "离开屏幕，放下手机，看看远处" : "望向 6 米以外的物体，轻轻眨眨眼",
+                middle, y + 112 * scale, 20, Color.FromArgb(218, 238, 228));
         }
         float bottom = h - 74 * scale;
-        LaterButton = new RestButton("5 分钟后提醒", Box(middle - 88 * scale, bottom, 162, 44), scale, later);
-        SkipButton = new RestButton("跳过本次  Esc", Box(middle + 88 * scale, bottom, 162, 44), scale, skip);
+        LaterButton = new RestButton("5 分钟后提醒", Box(middle - 88 * scale, bottom, 162, 44), scale, scene, later);
+        SkipButton = new RestButton("跳过本次  Esc", Box(middle + 88 * scale, bottom, 162, 44), scale, scene, skip);
         Controls.AddRange(new Control[] { LaterButton, SkipButton });
     }
 
@@ -62,16 +66,15 @@ sealed class BreakWindow : Form
             g.DrawString(text, font, brush, x, y, format);
     }
 
-    internal void SetSeconds(int value)
+    internal void SetRemaining(int milliseconds)
     {
-        if (value == Seconds) return;
-        Seconds = value;
+        remainingMs = milliseconds;
         Invalidate(dial);
     }
 
     protected override void OnPaintBackground(PaintEventArgs e)
     {
-        if (scene != null) e.Graphics.DrawImageUnscaled(scene, 0, 0);
+        if (scene != null) e.Graphics.DrawImage(scene, e.ClipRectangle, e.ClipRectangle, GraphicsUnit.Pixel);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -85,11 +88,13 @@ sealed class BreakWindow : Form
         {
             progress.StartCap = progress.EndCap = LineCap.Round;
             g.DrawEllipse(track, ring);
-            if (Seconds > 0) g.DrawArc(progress, ring, -90, 360f * Seconds / duration);
+            float sweep = 360f * remainingMs / (duration * 1000);
+            if (sweep > 0) g.DrawArc(progress, ring, -90, sweep);
         }
         float x = ring.Left + ring.Width / 2, y = ring.Top + ring.Height / 2;
-        LabelAt(g, Seconds.ToString(), x, y - 10 * scale, 52, Color.FromArgb(236, 251, 240));
-        LabelAt(g, "秒", x, y + 30 * scale, 15, Color.FromArgb(189, 222, 208));
+        string time = longBreak ? TimeSpan.FromSeconds(Seconds).ToString(@"m\:ss") : Seconds.ToString();
+        LabelAt(g, time, x, y - 10 * scale, longBreak ? 40 : 52, Color.FromArgb(236, 251, 240));
+        LabelAt(g, longBreak ? "长休息" : "秒", x, y + 30 * scale, 15, Color.FromArgb(189, 222, 208));
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys key)
@@ -106,16 +111,18 @@ sealed class BreakWindow : Form
 
     sealed class RestButton : Button
     {
+        readonly Bitmap scene;
         bool hover;
-        public RestButton(string caption, Rectangle bounds, float scale, Action clicked)
+        public RestButton(string caption, Rectangle bounds, float scale, Bitmap scene, Action clicked)
         {
+            this.scene = scene;
             Text = caption;
             Bounds = bounds;
             Cursor = Cursors.Hand;
             Font = new Font("Microsoft YaHei UI", 15 * scale, GraphicsUnit.Pixel);
-            BackColor = Color.Transparent;
             FlatStyle = FlatStyle.Flat;
             FlatAppearance.BorderSize = 0;
+            SetStyle(ControlStyles.Opaque | ControlStyles.OptimizedDoubleBuffer, true);
             Click += delegate { clicked(); };
         }
 
@@ -124,6 +131,8 @@ sealed class BreakWindow : Form
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
+            // WinForms paints each button into its own rectangular buffer.
+            g.DrawImage(scene, ClientRectangle, Bounds, GraphicsUnit.Pixel);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             bool highlight = hover || (Focused && ShowFocusCues);
             int d = Height - 3;
