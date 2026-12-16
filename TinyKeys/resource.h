@@ -1,0 +1,17 @@
+#define ID_MAIN 101
+#define ID_EDIT 102
+#define ID_LIST 103
+#define ID_ADD 104
+#define ID_CHANGE 105
+#define ID_REMOVE 106
+#define ID_DEFAULTS 107
+#define ID_PAUSE 108
+#define ID_STATUS 109
+#define ID_MOD 110
+#define ID_KEY 111
+#define ID_TOMOD 112
+#define ID_TOKEY 113
+#define ID_SWAP 114
+#define ID_SHOW 115
+#define ID_RELOAD 116
+#define ID_EXIT 117
