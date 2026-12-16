@@ -27,3 +27,14 @@
 #define ID_BREAKPAUSE 127
 #define ID_NOW 128
 #define ID_REST_STATUS 129
+#define ID_INPUT 130
+#define ID_INPUT_EDIT 131
+#define ID_INPUT_ENABLE 132
+#define ID_INPUT_LIST 133
+#define ID_EXE 134
+#define ID_BROWSE 135
+#define ID_NAME 136
+#define ID_MODE 137
+#define ID_FOLLOW 138
+#define ID_REFRESH 139
+#define ID_INPUT_INFO 140

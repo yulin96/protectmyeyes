@@ -1,6 +1,7 @@
 // Included in the test build only, allowing the real renderer to run at
 // repeatable sizes independently of the connected monitors.
 #include "rest.cpp"
+#include "resource.h"
 #include <cassert>
 
 namespace {
@@ -23,7 +24,7 @@ extern "C" void settingsPreview(HWND dlg) {
     GdiplusStartupInput input;
     ULONG_PTR session;
     assert(GdiplusStartup(&session,&input,NULL)==Ok);
-    saveImage(image,L"../settings.png");
+    saveImage(image,GetDlgItem(dlg,ID_INPUT_LIST)?L"../input.png":GetDlgItem(dlg,ID_EXE)?L"../input-edit.png":L"../settings.png");
     GdiplusShutdown(session);
     DeleteObject(image);
     DeleteDC(mem);

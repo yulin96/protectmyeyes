@@ -188,6 +188,9 @@ static int phase;
 static BOOL previews;
 void settingsPreview(HWND dlg);
 void restPreviews(void);
+void inputTests(void);
+void finishInputTests(void);
+static HWND inputPage;
 static void CALLBACK drive(HWND hwnd, UINT msg, UINT_PTR id, DWORD tick) {
     (void)hwnd; (void)msg; (void)id; (void)tick;
     assert(settings);
@@ -216,8 +219,37 @@ static void CALLBACK drive(HWND hwnd, UINT msg, UINT_PTR id, DWORD tick) {
         CheckDlgButton(edit,ID_SWAP,BST_CHECKED);
         phase++;
         SendMessageW(edit, WM_COMMAND, IDOK, 0);
-    } else {
+    } else if (phase == 2) {
         assert(ListView_GetItemCount(list) == 6);
+        phase++;
+        PostMessageW(settings,WM_COMMAND,ID_INPUT,0);
+    } else if (phase == 3) {
+        inputPage=GetLastActivePopup(settings);
+        assert(inputPage!=settings && IsDlgButtonChecked(inputPage,ID_INPUT_ENABLE));
+        HWND apps=GetDlgItem(inputPage,ID_INPUT_LIST);
+        assert(ListView_GetItemCount(apps)==1);
+        WCHAR text[80];
+        ListView_GetItemText(apps,0,0,text,80);
+        assert(wcsstr(text,L"Code.exe（VS Code 代码编辑器）"));
+        if (previews) settingsPreview(inputPage);
+        phase++;
+        PostMessageW(inputPage,WM_COMMAND,ID_CHANGE,0);
+    } else if (phase == 4) {
+        HWND edit=GetLastActivePopup(settings);
+        assert(edit!=inputPage && GetDlgItem(edit,ID_EXE));
+        assert(!IsDlgButtonChecked(edit,ID_FOLLOW));
+        assert(SendDlgItemMessageW(edit,ID_MODE,CB_GETCURSEL,0,0)==0);
+        if (previews) settingsPreview(edit);
+        CheckDlgButton(edit,ID_FOLLOW,1);
+        phase++;
+        SendMessageW(edit,WM_COMMAND,IDOK,0);
+    } else if (phase == 5) {
+        WCHAR text[16];
+        ListView_GetItemText(GetDlgItem(inputPage,ID_INPUT_LIST),0,2,text,16);
+        assert(!lstrcmpW(text,L"是"));
+        phase++;
+        SendMessageW(inputPage,WM_COMMAND,IDCANCEL,0);
+    } else {
         phase++;
         SendMessageW(settings, WM_COMMAND, IDOK, 0);
     }
@@ -229,6 +261,7 @@ static void dialogTest(void) {
     HDESK desktop = CreateDesktopW(name,NULL,NULL,0,GENERIC_ALL,NULL);
     assert(desktop && SetThreadDesktop(desktop));
     instance = GetModuleHandleW(NULL);
+    inputTests();
     current = defaults;
     options = (Options){1,1,20,20,5,3,5,30};
     INITCOMMONCONTROLSEX cc = {sizeof(cc), ICC_LISTVIEW_CLASSES};
@@ -237,7 +270,8 @@ static void dialogTest(void) {
     assert(id);
     showSettings(NULL);
     KillTimer(NULL,id);
-    assert(phase == 3 && current.count == 6 && current.row[4].key == 'X' && current.row[5].key == 'Y');
+    finishInputTests();
+    assert(phase == 7 && current.count == 6 && current.row[4].key == 'X' && current.row[5].key == 'Y');
     puts("OK settings: default options, switches, interval, swap, save (private desktop)");
 }
 

@@ -1,5 +1,6 @@
 #include "hook.h"
 #include "ui.h"
+#include "input.h"
 #include <shellapi.h>
 #include <wtsapi32.h>
 
@@ -19,8 +20,9 @@ static int retries;
 static void updateTray(void) {
     WCHAR status[80];
     restTip(status);
-    wsprintfW(icon.szTip,L"abox · %s\n按键映射%s",status,
-        !options.keys ? L"已关闭" : paused ? L"已暂停" : !current.count ? L"无规则" : L"已开启");
+    wsprintfW(icon.szTip,L"abox · %s\n按键映射%s · 输入法%s",status,
+        !options.keys ? L"已关闭" : paused ? L"已暂停" : !current.count ? L"无规则" : L"已开启",
+        !inputs.enabled ? L"已关闭" : !inputs.count ? L"无规则" : inputRunning()?L"已开启":L"已暂停");
     refreshStatus();
     if (Shell_NotifyIconW(registered ? NIM_MODIFY : NIM_ADD,&icon)) {
         registered = TRUE;
@@ -119,6 +121,9 @@ static void menu(void) {
                 paused && options.keys ? L"恢复按键映射" : L"启用按键映射");
     AppendMenuW(popup,MF_STRING,ID_RELOAD,L"重新加载映射");
     AppendMenuW(popup,MF_SEPARATOR,0,NULL);
+    AppendMenuW(popup,inputs.enabled ? MF_CHECKED : 0,ID_INPUT_ENABLE,L"自动切换输入法");
+    AppendMenuW(popup,MF_STRING,ID_INPUT,L"应用输入法设置…");
+    AppendMenuW(popup,MF_SEPARATOR,0,NULL);
     AppendMenuW(popup,startupEnabled() ? MF_CHECKED : 0,ID_STARTUP,L"开机自启");
     AppendMenuW(popup,MF_STRING,ID_EXIT,L"退出 abox");
     SetMenuDefaultItem(popup,ID_SHOW,FALSE);
@@ -134,6 +139,13 @@ static void menu(void) {
     Options next = options;
     switch (cmd) {
     case ID_SHOW: showSettings(tray); break;
+    case ID_INPUT: showInputSettings(tray); break;
+    case ID_INPUT_ENABLE: {
+        InputRules changes=inputs;
+        changes.enabled=!changes.enabled;
+        if (inputCommit(tray,&changes)) updateTray();
+        break;
+    }
     case ID_NOW: restNow(); break;
     case ID_PAUSE: restPause(); break;
     case ID_EYES:
@@ -169,7 +181,10 @@ static LRESULT CALLBACK windowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         if (w == TIMER_REST) restTick();
         else if (w == TIMER_TRAY) updateTray();
         else if (w == TIMER_MENU) menuStatus();
+        else if (w == TIMER_INPUT) inputTimer();
         return 0;
+    case WM_INPUT_APP: inputForeground(); return 0;
+    case WM_INPUT_CHANGED: updateTray(); return 0;
     case WM_REST_CHANGED:
         if (popup) EndMenu();
         updateTray();
@@ -192,6 +207,7 @@ static LRESULT CALLBACK windowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             w == WTS_CONSOLE_DISCONNECT || w == WTS_CONSOLE_CONNECT ||
             w == WTS_REMOTE_DISCONNECT || w == WTS_REMOTE_CONNECT) {
             locked = w == WTS_SESSION_LOCK || w == WTS_CONSOLE_DISCONNECT || w == WTS_REMOTE_DISCONNECT;
+            inputSuspend(locked || asleep);
             restReset(locked || asleep);
             synchronize();
         }
@@ -199,11 +215,12 @@ static LRESULT CALLBACK windowProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_POWERBROADCAST:
         if (w == PBT_APMSUSPEND || w == PBT_APMRESUMEAUTOMATIC || w == PBT_APMRESUMESUSPEND) {
             asleep = w == PBT_APMSUSPEND;
+            inputSuspend(locked || asleep);
             restReset(locked || asleep);
             synchronize();
         }
         return TRUE;
-    case WM_ENDSESSION: if (w) applyRules(NULL); return 0;
+    case WM_ENDSESSION: if (w) { inputShutdown(); applyRules(NULL); } return 0;
     case WM_CLOSE: PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h,msg,w,l);
@@ -213,7 +230,12 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE prev, PWSTR args, int show) {
     (void)prev; (void)show;
     silent = !lstrcmpiW(args,L"/startup");
     instance = app;
-    HANDLE mutex = CreateMutexW(NULL,FALSE,L"Local\\TinyKeys.Tray.1");
+    WCHAR desktop[128], mutexName[180]=L"Local\\TinyKeys.Tray.1";
+    DWORD bytes;
+    if (GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()),UOI_NAME,desktop,sizeof(desktop),&bytes)
+        && lstrcmpiW(desktop,L"Default"))
+        wsprintfW(mutexName,L"Local\\TinyKeys.Tray.1.%s",desktop);
+    HANDLE mutex = CreateMutexW(NULL,FALSE,mutexName);
     if (!mutex || GetLastError() == ERROR_ALREADY_EXISTS) {
         HWND existing = FindWindowW(CLASSNAME,NULL);
         if (existing && !silent) {
@@ -244,6 +266,7 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE prev, PWSTR args, int show) {
                            GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED);
     WTSRegisterSessionNotification(tray,NOTIFY_FOR_THIS_SESSION);
     loadConfig(TRUE);
+    inputInit(tray);
     restInit(tray);
     synchronize();
     if (!silent) PostMessageW(tray,WM_SHOW_SETTINGS,0,0);
@@ -253,6 +276,7 @@ int WINAPI wWinMain(HINSTANCE app, HINSTANCE prev, PWSTR args, int show) {
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }
+    inputShutdown();
     restShutdown();
     stopWorker();
     WTSUnRegisterSessionNotification(tray);

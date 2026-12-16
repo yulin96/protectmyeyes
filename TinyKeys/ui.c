@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "input.h"
 #include <commctrl.h>
 
 HWND settings;
@@ -101,6 +102,10 @@ static void renderList(HWND dlg, int index) {
 
 void refreshStatus(void) {
     if (!settings) return;
+    WCHAR info[96];
+    wsprintfW(info,L"应用输入法  ·  %s  ·  %d 个程序",
+              !inputs.enabled ? L"已关闭" : inputs.count && !inputRunning() ? L"已暂停" : L"已开启",inputs.count);
+    SetDlgItemTextW(settings,ID_INPUT_INFO,info);
     SetDlgItemTextW(settings, ID_STATUS, paused && options.keys ?
         L"映射已暂停，保存可重试" : L"双击编辑  ·  L 左侧，R 右侧");
 }
@@ -162,6 +167,7 @@ static INT_PTR CALLBACK mainDialog(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
     if (msg != WM_COMMAND) return FALSE;
     int index = selection(list);
     switch (LOWORD(w)) {
+    case ID_INPUT: showInputSettings(dlg); break;
     case ID_ADD:
     case ID_CHANGE:
         editing = LOWORD(w) == ID_ADD ? -1 : index;
