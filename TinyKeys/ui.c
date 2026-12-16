@@ -27,7 +27,7 @@ static BYTE selected(HWND dlg, int id) {
 }
 
 static void warn(HWND dlg, const WCHAR *msg) {
-    MessageBoxW(dlg, msg, L"轻键", MB_ICONWARNING);
+    MessageBoxW(dlg, msg, L"abox", MB_ICONWARNING);
 }
 
 static INT_PTR CALLBACK editRule(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
@@ -101,16 +101,42 @@ static void renderList(HWND dlg, int index) {
 
 void refreshStatus(void) {
     if (!settings) return;
-    SetDlgItemTextW(settings, ID_STATUS, paused ? L"已暂停" : L"映射已启用");
-    SetDlgItemTextW(settings, ID_PAUSE, paused ? L"恢复映射" : L"暂停映射");
+    SetDlgItemTextW(settings, ID_STATUS, paused && options.keys ?
+        L"映射已暂停，保存可重试" : L"双击编辑  ·  L 左侧，R 右侧");
+}
+
+static void populate(HWND dlg) {
+    CheckDlgButton(dlg, ID_EYES, options.eyes);
+    CheckDlgButton(dlg, ID_KEYS, options.keys);
+    CheckDlgButton(dlg, ID_STARTUP, startupEnabled());
+    int values[] = {options.work, options.seconds, options.minutes, options.every, options.later, options.pause};
+    for (int id = ID_WORK; id <= ID_BREAKPAUSE; id++) {
+        SendDlgItemMessageW(dlg,id,EM_SETLIMITTEXT,3,0);
+        SetDlgItemInt(dlg,id,values[id-ID_WORK],FALSE);
+    }
+}
+
+static BOOL saveDialog(HWND dlg) {
+    Options v = {IsDlgButtonChecked(dlg,ID_EYES), IsDlgButtonChecked(dlg,ID_KEYS),
+                 GetDlgItemInt(dlg,ID_WORK,NULL,FALSE), GetDlgItemInt(dlg,ID_SECONDS,NULL,FALSE),
+                 GetDlgItemInt(dlg,ID_MINUTES,NULL,FALSE), GetDlgItemInt(dlg,ID_EVERY,NULL,FALSE),
+                 GetDlgItemInt(dlg,ID_LATER,NULL,FALSE), GetDlgItemInt(dlg,ID_BREAKPAUSE,NULL,FALSE)};
+    if (!validOptions(&v)) {
+        warn(dlg, L"工作间隔和暂停时长为 1–240 分钟，每轮 1–99 次。\n短休息 1–600 秒，长休息 1–60 分钟，稍后提醒 1–120 分钟。");
+        return FALSE;
+    }
+    return saveConfig(dlg,&draft,&v,IsDlgButtonChecked(dlg,ID_STARTUP));
 }
 
 static INT_PTR CALLBACK mainDialog(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
     HWND list = GetDlgItem(dlg, ID_LIST);
     if (msg == WM_INITDIALOG) {
         settings = dlg;
-        HWND owner = GetWindow(dlg, GW_OWNER);
-        if (owner) SendMessageW(dlg, WM_SETICON, ICON_SMALL, GetClassLongPtrW(owner, GCLP_HICON));
+        HICON icon = LoadImageW(instance,MAKEINTRESOURCEW(IDI_APP),IMAGE_ICON,
+                                GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED);
+        SendMessageW(dlg, WM_SETICON, ICON_SMALL, (LPARAM)icon);
+        SendMessageW(dlg, WM_SETICON, ICON_BIG, (LPARAM)LoadIconW(instance,MAKEINTRESOURCEW(IDI_APP)));
+        populate(dlg);
         draft = current;
         ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
         RECT rect;
@@ -150,9 +176,8 @@ static INT_PTR CALLBACK mainDialog(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
         }
         break;
     case ID_DEFAULTS: draft = defaults; renderList(dlg, 0); break;
-    case ID_PAUSE: togglePause(); break;
     case IDOK:
-        if (saveConfig(dlg, &draft)) EndDialog(dlg, 1);
+        if (saveDialog(dlg)) EndDialog(dlg, 1);
         break;
     case IDCANCEL: EndDialog(dlg, 0); break;
     default: return FALSE;

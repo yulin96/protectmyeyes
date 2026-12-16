@@ -11,6 +11,41 @@ static UINT mockSend(UINT, INPUT *, int);
 #include "hook.c"
 #undef SendInput
 
+// The auto-start switch must never touch the user's registry during tests.
+static WCHAR runValue[MAX_PATH];
+static LSTATUS readRun(WCHAR *value) {
+    if (!*runValue) return ERROR_FILE_NOT_FOUND;
+    lstrcpyW(value,runValue);
+    return ERROR_SUCCESS;
+}
+#define RegGetValueW(root,key,name,mask,type,value,size) ((void)(size),readRun(value))
+#define RegSetKeyValueW(root,key,name,type,value,size) (lstrcpyW(runValue,value),ERROR_SUCCESS)
+#define RegDeleteKeyValueW(root,key,name) (runValue[0]=0,ERROR_SUCCESS)
+#include "options.c"
+#undef RegGetValueW
+#undef RegSetKeyValueW
+#undef RegDeleteKeyValueW
+
+static void preferencesTest(void) {
+    assert(!startupEnabled() && setStartup(TRUE) && startupEnabled());
+    assert(runValue[0]=='"' && wcsstr(runValue,L"\" /startup"));
+    assert(setStartup(FALSE) && !startupEnabled());
+    WCHAR dir[MAX_PATH];
+    assert(GetTempPathW(MAX_PATH,dir) && GetTempFileNameW(dir,L"YT",0,file));
+    Options v={1,0,32,19,7,4,8,45};
+    for (int i=0;i<4;i++) {
+        v.eyes=i&1;
+        v.keys=(i>>1)&1;
+        assert(storeOptions(&v));
+        readOptions();
+        assert(!memcmp(&options,&v,sizeof(v)));
+    }
+    v.work=0;
+    assert(!storeOptions(&v));
+    assert(DeleteFileW(file));
+    puts("OK auto-start command (mock registry), four switch states and custom timing");
+}
+
 HINSTANCE instance;
 HWND parent;
 Rules current;
@@ -142,24 +177,35 @@ static void files(void) {
     puts("OK atomic save, load, UTF-8 BOM, invalid and duplicate rules");
 }
 
-BOOL saveConfig(HWND dlg, const Rules *rules) { (void)dlg; current = *rules; return TRUE; }
-void togglePause(void) { paused = !paused; refreshStatus(); }
+BOOL saveConfig(HWND dlg, const Rules *rules, const Options *next, BOOL startup) {
+    (void)dlg;
+    assert(startup && next->eyes && !next->keys && next->work==42);
+    current = *rules;
+    return TRUE;
+}
 
 static int phase;
+static BOOL previews;
+void settingsPreview(HWND dlg);
+void restPreviews(void);
 static void CALLBACK drive(HWND hwnd, UINT msg, UINT_PTR id, DWORD tick) {
     (void)hwnd; (void)msg; (void)id; (void)tick;
     assert(settings);
     HWND list = GetDlgItem(settings, ID_LIST);
     if (phase == 0) {
+        if (previews) settingsPreview(settings);
         assert(ListView_GetItemCount(list) == 4);
         WCHAR title[64];
         GetWindowTextW(settings, title, ARRAYSIZE(title));
-        assert(wcsstr(title,L"轻键"));
+        assert(!lstrcmpW(title,L"abox  ·  桌面工具"));
         WCHAR text[64];
         ListView_GetItemText(list, 0, 1, text, ARRAYSIZE(text));
         assert(!lstrcmpW(text,L"LAlt+Tab"));
-        SendMessageW(settings, WM_COMMAND, ID_PAUSE, 0);
-        assert(paused);
+        assert(GetDlgItemInt(settings, ID_WORK, NULL, FALSE)==20);
+        assert(GetDlgItemInt(settings, ID_EVERY, NULL, FALSE)==3);
+        CheckDlgButton(settings, ID_KEYS, 0);
+        CheckDlgButton(settings, ID_STARTUP, 1);
+        SetDlgItemInt(settings, ID_WORK, 42, FALSE);
         phase++;
         PostMessageW(settings, WM_COMMAND, ID_ADD, 0);
     } else if (phase == 1) {
@@ -184,6 +230,7 @@ static void dialogTest(void) {
     assert(desktop && SetThreadDesktop(desktop));
     instance = GetModuleHandleW(NULL);
     current = defaults;
+    options = (Options){1,1,20,20,5,3,5,30};
     INITCOMMONCONTROLSEX cc = {sizeof(cc), ICC_LISTVIEW_CLASSES};
     assert(InitCommonControlsEx(&cc));
     UINT_PTR id = SetTimer(NULL,0,100,drive);
@@ -191,10 +238,79 @@ static void dialogTest(void) {
     showSettings(NULL);
     KillTimer(NULL,id);
     assert(phase == 3 && current.count == 6 && current.row[4].key == 'X' && current.row[5].key == 'Y');
-    puts("OK native dialogs: list, pause, add swap, save (private desktop)");
+    puts("OK settings: default options, switches, interval, swap, save (private desktop)");
 }
 
-int main(void) {
+static void restTest(void) {
+    WNDCLASSW wc={0};
+    wc.lpfnWndProc=DefWindowProcW;
+    wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(IDI_APP));
+    wc.hInstance=instance;
+    wc.lpszClassName=L"abox.Test";
+    assert(RegisterClassW(&wc));
+    HWND h=CreateWindowW(wc.lpszClassName,L"test",WS_POPUP,0,0,0,0,NULL,NULL,instance,NULL);
+    assert(h);
+    restInit(h);
+    if (previews) { restPreviews(); restReset(FALSE); }
+    WCHAR label[80];
+    restStatus(label);
+    assert(wcsstr(label,L"20:00"));
+    restPause();
+    assert(restPaused());
+    restReset(TRUE);
+    restReset(FALSE);
+    assert(restPaused());
+    restPause();
+    assert(!restPaused());
+    options.eyes=0;
+    restReset(FALSE);
+    restNow();
+    assert(!resting());
+    options.eyes=1;
+    options.seconds=1;
+    options.minutes=4;
+    options.later=7;
+    options.pause=12;
+    restReset(FALSE);
+    restPause();
+    restStatus(label);
+    assert(wcsstr(label,L"12:00"));
+    restPause();
+    restNow();
+    HWND view = FindWindowW(L"abox.Rest",L"abox · 短休息");
+    assert(view && resting() && IsWindowVisible(view));
+    UpdateWindow(view);
+    restTick();
+    UpdateWindow(view);
+    Sleep(1050);
+    restTick();
+    assert(!resting() && !IsWindow(view));
+    restNow();
+    restFinish(FALSE);
+    restNow();
+    assert(FindWindowW(L"abox.Rest",L"abox · 长休息"));
+    restStatus(label);
+    assert(wcsstr(label,L"04:00"));
+    restFinish(TRUE);
+    restStatus(label);
+    assert(wcsstr(label,L"07:00") && wcsstr(label,L"长休息"));
+    restNow();
+    restFinish(FALSE);
+    restStatus(label);
+    assert(wcsstr(label,L"短休息"));
+    options.every=1;
+    restReset(FALSE);
+    restNow();
+    assert(FindWindowW(L"abox.Rest",L"abox · 长休息"));
+    restReset(TRUE);
+    assert(!resting());
+    restShutdown();
+    DestroyWindow(h);
+    puts("OK rest cycle, countdown, snooze, pause, disable, lock, every=1");
+}
+
+int main(int argc, char **argv) {
+    previews = argc>1 && !strcmp(argv[1],"preview");
     setbuf(stdout,NULL);
     _set_error_mode(_OUT_TO_STDERR);
     sequences();
@@ -205,6 +321,8 @@ int main(void) {
     puts("OK 500000 randomized transitions, no keys left down");
     nativeEvents();
     files();
+    preferencesTest();
     dialogTest();
+    restTest();
     return 0;
 }

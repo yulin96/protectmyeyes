@@ -15,3 +15,15 @@
 #define ID_SHOW 115
 #define ID_RELOAD 116
 #define ID_EXIT 117
+#define IDI_APP 118
+#define ID_STARTUP 119
+#define ID_EYES 120
+#define ID_KEYS 121
+#define ID_WORK 122
+#define ID_SECONDS 123
+#define ID_MINUTES 124
+#define ID_EVERY 125
+#define ID_LATER 126
+#define ID_BREAKPAUSE 127
+#define ID_NOW 128
+#define ID_REST_STATUS 129

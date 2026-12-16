@@ -4,22 +4,69 @@
 #include "resource.h"
 1 RT_MANIFEST "app.manifest"
 
-ID_MAIN DIALOGEX 0, 0, 306, 208
+IDI_APP ICON "../abox.ico"
+
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404B0"
+        BEGIN
+            VALUE "FileDescription", "abox"
+            VALUE "FileVersion", "1.0.0.0"
+            VALUE "InternalName", "abox"
+            VALUE "OriginalFilename", "abox.exe"
+            VALUE "ProductName", "abox"
+            VALUE "ProductVersion", "1.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0804, 1200
+    END
+END
+
+ID_MAIN DIALOGEX 0, 0, 334, 290
 STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "轻键  ·  TinyKeys"
+CAPTION "abox  ·  桌面工具"
 FONT 9, "Microsoft YaHei UI"
 BEGIN
-    LTEXT "按键映射", -1, 12, 12, 84, 13
-    RTEXT "", ID_STATUS, 100, 12, 194, 13
-    CONTROL "", ID_LIST, "SysListView32", WS_TABSTOP | WS_BORDER | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER, 12, 30, 282, 81
-    PUSHBUTTON "添加", ID_ADD, 12, 119, 48, 20
-    PUSHBUTTON "编辑", ID_CHANGE, 65, 119, 48, 20
-    PUSHBUTTON "删除", ID_REMOVE, 118, 119, 48, 20
-    PUSHBUTTON "恢复默认", ID_DEFAULTS, 224, 119, 70, 20
-    LTEXT "双击可编辑。L 表示左侧，R 表示右侧。保存后立即生效。", -1, 12, 149, 282, 14
-    PUSHBUTTON "暂停映射", ID_PAUSE, 12, 175, 70, 21
-    DEFPUSHBUTTON "保存", IDOK, 168, 175, 60, 21
-    PUSHBUTTON "取消", IDCANCEL, 234, 175, 60, 21
+    AUTOCHECKBOX "启用远眺提醒", ID_EYES, 13, 10, 118, 15
+    RTEXT "每轮最后一次为长休息", -1, 142, 11, 178, 13
+    LTEXT "工作间隔", -1, 14, 34, 48, 13
+    EDITTEXT ID_WORK, 68, 31, 36, 17, ES_NUMBER | ES_CENTER
+    LTEXT "分钟", -1, 110, 34, 32, 13
+    LTEXT "每轮休息", -1, 183, 34, 48, 13
+    EDITTEXT ID_EVERY, 238, 31, 36, 17, ES_NUMBER | ES_CENTER
+    LTEXT "次", -1, 280, 34, 38, 13
+    LTEXT "短休息", -1, 14, 58, 48, 13
+    EDITTEXT ID_SECONDS, 68, 55, 36, 17, ES_NUMBER | ES_CENTER
+    LTEXT "秒", -1, 110, 58, 32, 13
+    LTEXT "长休息", -1, 183, 58, 48, 13
+    EDITTEXT ID_MINUTES, 238, 55, 36, 17, ES_NUMBER | ES_CENTER
+    LTEXT "分钟", -1, 280, 58, 38, 13
+    LTEXT "稍后提醒", -1, 14, 82, 48, 13
+    EDITTEXT ID_LATER, 68, 79, 36, 17, ES_NUMBER | ES_CENTER
+    LTEXT "分钟", -1, 110, 82, 32, 13
+    LTEXT "暂停时长", -1, 183, 82, 48, 13
+    EDITTEXT ID_BREAKPAUSE, 238, 79, 36, 17, ES_NUMBER | ES_CENTER
+    LTEXT "分钟", -1, 280, 82, 38, 13
+    CONTROL "", -1, "Static", SS_ETCHEDHORZ, 13, 107, 308, 1
+    AUTOCHECKBOX "启用按键映射", ID_KEYS, 13, 117, 107, 14
+    RTEXT "双击编辑  ·  L 左侧，R 右侧", ID_STATUS, 123, 117, 197, 14
+    CONTROL "", ID_LIST, "SysListView32", WS_TABSTOP | WS_BORDER | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER, 13, 138, 308, 68
+    PUSHBUTTON "添加", ID_ADD, 13, 213, 48, 20
+    PUSHBUTTON "编辑", ID_CHANGE, 66, 213, 48, 20
+    PUSHBUTTON "删除", ID_REMOVE, 119, 213, 48, 20
+    PUSHBUTTON "默认映射", ID_DEFAULTS, 251, 213, 70, 20
+    CONTROL "", -1, "Static", SS_ETCHEDHORZ, 13, 243, 308, 1
+    AUTOCHECKBOX "开机自启（登录后静默运行）", ID_STARTUP, 13, 255, 166, 19
+    DEFPUSHBUTTON "保存", IDOK, 192, 254, 61, 21
+    PUSHBUTTON "取消", IDCANCEL, 260, 254, 61, 21
 END
 
 ID_EDIT DIALOGEX 0, 0, 254, 158

@@ -120,7 +120,7 @@ BOOL writeRules(const WCHAR *path, const Rules *rules) {
     wsprintfW(tmp, L"%s.tmp", path);
     FILE *f = _wfopen(tmp, L"wb");
     if (!f) return FALSE;
-    BOOL ok = fputs("# TinyKeys - source=target\r\n", f) >= 0;
+    BOOL ok = fputs("# abox - source=target\r\n", f) >= 0;
     for (unsigned i = 0; i < rules->count; i++) {
         Rule r = rules->row[i];
         char src[48], dst[48];
